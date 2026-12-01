@@ -1,0 +1,264 @@
+# ScreenBaton
+
+Keeps your Mac's desktop in sync with your monitor switch.
+
+ScreenBaton is a small macOS menu bar app for two Macs sharing one external display through
+a KVM switch. It automatically removes the shared display from a Mac's desktop when you
+switch away, then restores it when you switch back.
+
+**Experimental prototype.** One automatic switching cycle has been independently verified
+on the initial hardware setup. Repeated switching, sleep/wake, crash recovery on real
+hardware, and a second Mac still need qualification. Keep your MacBook lid open and retain
+a known recovery option while testing.
+
+## The problem
+
+Some KVM switches use **EDID emulation** to keep both computers believing their monitors
+are connected, even when only one computer is showing on the screen. This avoids some
+display reconfiguration, but it can leave the other Mac with an invisible extended desktop.
+Windows and the pointer can end up on a display you cannot see.
+
+Display utilities can disconnect that display manually. ScreenBaton's narrower purpose is
+to follow the existing hardware button automatically, without an extra menu bar action
+every time you switch computers.
+
+## How it works
+
+During setup, select:
+
+- The shared external display.
+- A specific USB device that disappears from this Mac when the KVM switches away and
+  reappears when it switches back.
+
+ScreenBaton watches that USB device:
+
+| Observation | Action |
+| --- | --- |
+| Device disappears after automation has armed | Logically disconnect the selected display. |
+| Device returns | Restore the display and its original arrangement, if ScreenBaton disconnected it. |
+| State is unsafe, ambiguous, or unsupported | Pause automatic control and report the problem. |
+
+ScreenBaton **follows** the KVM; it does not switch the monitor's input or replace the
+hardware. The physical button remains the normal daily control.
+
+For automatic behavior on both Macs, install and configure the same app on each one.
+There is no inverse setting and no network coordination: the departing Mac sees USB
+disappear while the receiving Mac sees it return.
+
+## Requirements and limits
+
+- macOS 14+ is the deployment target, not a compatibility guarantee.
+- Swift 6+ and Xcode or Apple's Command Line Tools to build.
+- A MacBook with its built-in screen open, active, and usable as the recovery display.
+  Closed-lid operation, mirroring, and setups without a usable built-in display are
+  deliberately refused for automatic disconnect.
+- One selected external display per Mac.
+- A KVM whose selected USB device moves with the shared display. **USB-only switching
+  mode is not supported:** moving USB alone must not trigger display disconnection.
+- No overlapping display automation from another utility while qualifying ScreenBaton.
+
+A sustained hub failure can resemble switching away. USB presence is a proxy for the
+hardware switch, not direct proof of which monitor input is active.
+
+### Initial hardware test
+
+The verified setup was an Apple M3 Pro MacBook, macOS 27.2.1, a Dell U3415W, and an
+[AV Access iDock C20](https://www.avaccess.com/products/idock-c20/) with one monitor
+connected. The selected USB device was `AV Access iDock`.
+
+The C20's EDID emulation explains the invisible desktop in this setup. Use its normal
+KVM mode, not USB-only mode. Its dual external outputs mirror on macOS because its
+dual-display implementation uses MST; independent dual-monitor operation is outside
+ScreenBaton's initial scope.
+
+Other switches and Macs may work, but have not been qualified.
+
+## Build and run
+
+```bash
+git clone https://github.com/dpeterson01/ScreenBaton.git
+cd ScreenBaton
+swift test --scratch-path .build/test-validation
+bash scripts/build-app.sh
+open .build/ScreenBaton.app
+```
+
+The app has **no normal window or Dock icon**. Look for its display-shaped icon in the
+menu bar. You can also open the app in Finder.
+
+The display icon has a state badge:
+
+| Badge | Meaning |
+| --- | --- |
+| Green check | Automation is armed, including while switched away. This does not mean the display is connected. |
+| Gray pause bars | Automation is paused. |
+| Orange dots | Automation is enabled but waiting to arm, such as after startup or wake. |
+| Blue circular arrows | A display operation or startup recovery is in progress. |
+| Red exclamation mark | A fault needs attention. |
+| Gray question mark | Select a display and USB device in Configure first. |
+
+Hover over the icon for the current status, or open its menu for more detail. Badge shapes
+also distinguish the states without relying on color. The display outline adapts to light
+and dark appearances.
+
+The script creates a locally ad-hoc-signed app. It is not Developer ID signed or notarized,
+and there is no public binary release yet. No paid developer membership is needed for a
+local build. Follow normal macOS approval mechanisms; do not disable Gatekeeper.
+
+Before opting into launch-at-login, quit the app and copy it to a stable location such as
+your user's Applications folder. Launch-at-login is optional, not crash supervision.
+
+The separate test cache keeps tests apart from release artifacts. No third-party package
+dependencies are required.
+
+Some Swift 6.4 Command Line Tools builds fail to discover the bundled `TestingMacros`
+plugin, even with a fresh cache. If that error occurs and you use Command Line Tools
+with the plugin at the following location, this explicit-load workaround has been tested:
+
+```bash
+swift test --scratch-path .build/test-validation \
+  -Xswiftc -load-plugin-library \
+  -Xswiftc "$(xcode-select -p)/usr/lib/swift/host/plugins/testing/libTestingMacros.dylib"
+```
+
+Other toolchain layouts may put the plugin elsewhere; do not install unrelated packages
+to resolve this bundled-plugin discovery problem.
+
+## First-time setup
+
+1. Select this Mac with the physical KVM button and keep its lid open.
+2. Pause any competing display automation.
+3. Open ScreenBaton's menu and choose **Configure display and USB switch...**.
+4. Choose the shared external display and the USB device that follows the hardware button.
+   Do not choose an unrelated webcam or a permanently attached hub.
+5. Save. Automation remains off until you explicitly enable it.
+6. Choose **Enable automatic switching**, confirm its checkmark, and allow a few seconds
+   for the status to become **Automatic: this Mac selected**.
+7. Switch away and back. Verify that the display is actually removed from the departing
+   Mac's desktop and restored on return, rather than merely showing black.
+
+Configure and test each Mac independently. USB serial numbers identify devices when
+available; otherwise identity is tied to the selected port and needs reconfiguration
+if the device moves.
+
+### Coming from the DeskSwitch prototype
+
+Use the old app's **Pause & restore**, verify the desktop, and choose **Restore & quit**
+before opening ScreenBaton. Disable the old app's launch-at-login entry if you enabled it.
+Do not run both controllers at once.
+
+ScreenBaton has its own app identifier and state directory. It does not import the old
+prototype's settings or recovery journal; configure it afresh after the old app has restored
+the display.
+
+## Recovery
+
+Use **Pause & restore** from the menu. **Restore & quit** restores an app-owned disconnected
+display before normal exit; a failed restore is reported rather than silently ignored.
+
+The same executable has a standalone recovery command:
+
+```bash
+.build/ScreenBaton.app/Contents/MacOS/ScreenBaton status
+.build/ScreenBaton.app/Contents/MacOS/ScreenBaton restore
+```
+
+If you moved the app, use the corresponding path inside that app bundle.
+The `restore` command also pauses persisted automation, including in the running app.
+It can run when the menu bar process has stopped.
+
+If recovery fails:
+
+1. Keep the built-in screen open and usable.
+2. Read the reported error and retain the recovery files.
+3. Relaunch the app or retry the standalone command after any in-flight operation finishes.
+4. Do not delete the journal to silence a fault or repeatedly force concurrent display changes.
+
+A crashed app does not automatically restart. A hung process may hold the operation lock;
+the recovery command reports a timeout instead of changing the display concurrently.
+There is no root daemon or separate always-running recovery helper.
+
+## Safety and private macOS functionality
+
+Display disconnection uses private macOS functions. Apple can change or remove them in an
+OS update. The current implementation is **not suitable for Mac App Store submission**:
+Apple's [review guidelines](https://developer.apple.com/app-store/review/guidelines/#software-requirements)
+require public APIs.
+
+On the tested OS, disabling the display makes both UUID conversion directions stop
+identifying it. Before disabling, ScreenBaton durably journals its verified runtime display
+ID, UUID, original layout, and unique boot/login-session identity.
+
+Recovery refuses to replay that cached ID in another boot/login session, when it is missing,
+or when it conflicts with an online display. After enabling, ScreenBaton verifies the
+original UUID, arrangement, primary selection, and dimensions. Private-function behavior
+remains unguaranteed despite these checks.
+
+Additional safeguards:
+
+- Startup and wake do not equate USB absence with a button press. Automation arms only
+  after stable presence in the current awake session.
+- Starting while switched away may leave the invisible desktop until a qualified cycle
+  occurs; ScreenBaton does not guess.
+- The app and recovery command share an operation lock and write-ahead ownership journal.
+- Unexpected external display activation pauses automation instead of fighting the user.
+- Operation failures trigger bounded recovery and pause, not endless retries.
+- An OS build change stops automatic control until reconfiguration and a new manual
+  compatibility check.
+- Exact restoration of individual application windows is not implemented.
+
+If macOS has already restored the selected display in a new session, old ownership is
+cleared without replaying the old layout or cached ID. Otherwise the stale recovery
+record produces an error rather than a guessed restore.
+
+## Privacy
+
+ScreenBaton has no telemetry, accounts, or network communication between Macs. It does not
+use UI scripting or require Accessibility, Screen Recording, Full Disk Access, or
+administrator access.
+
+Local configuration and recovery state live in:
+
+```text
+~/Library/Application Support/ScreenBaton/
+```
+
+Those files can contain display UUIDs, USB serial numbers, and session identifiers.
+The `status` command can print them too. Redact diagnostic output before posting it publicly.
+Configuration, journals, logs, signing credentials, and build artifacts do not belong in
+this repository.
+
+## Validation status
+
+Focused automated tests cover startup/wake arming, transient USB loss, long switched-away
+sessions, pause, write-ahead intent, fresh-process-style recovery, foreign sessions,
+display-ID collisions, closed-lid refusal, cancelled disconnects, and standalone recovery
+pausing automation. Fake hardware tests cannot establish physical compatibility.
+
+In the recorded hardware cycle, the selected USB device disappeared, the shared display
+left the desktop, USB returned, the original desktop geometry returned, and the app cleared
+ownership. Independent timed rescue was not used.
+
+Observed removal took about three seconds after USB loss. The display reappeared about
+five seconds after USB return, with full layout verification and journal cleanup complete
+at about ten seconds. These are one-cycle observations, not latency guarantees.
+
+Before relying on it daily, qualify repeated normal and rapid switching, real app
+crash/relaunch, sleep/wake, and cable reconnect on each Mac, followed by ordinary-use
+observation.
+
+## Uninstall
+
+Use **Pause & restore**, verify the desktop, disable launch-at-login, and choose
+**Restore & quit**. Then remove the app. Retain recovery state until restoration is confirmed.
+
+## License and references
+
+ScreenBaton is available under the [MIT license](LICENSE).
+
+Display control was cross-checked against the MIT-licensed
+[display-disconnect](https://github.com/jasyuiop/display-disconnect) and
+[displayplacer](https://github.com/jakehilborn/displayplacer) projects.
+[Apple's display ID documentation](https://developer.apple.com/documentation/coregraphics/cgdirectdisplayid)
+describes IDs as persisting across processes and typically remaining constant until restart;
+that is not a reconnect guarantee.

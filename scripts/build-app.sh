@@ -1,0 +1,20 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+swift build -c release
+bin="$(swift build -c release --show-bin-path)"
+app="$PWD/.build/ScreenBaton.app"
+mkdir -p "$app/Contents/MacOS"
+cp "$bin/ScreenBaton" "$app/Contents/MacOS/ScreenBaton"
+/usr/libexec/PlistBuddy -c 'Clear dict' "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Add :CFBundleExecutable string ScreenBaton' "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Add :CFBundleIdentifier string io.github.dpeterson01.ScreenBaton' "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Add :CFBundleName string ScreenBaton' "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Add :CFBundlePackageType string APPL' "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Add :CFBundleShortVersionString string 0.1.0' "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Add :CFBundleVersion string 1' "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Add :LSMinimumSystemVersion string 14.0' "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Add :LSUIElement bool true' "$app/Contents/Info.plist"
+codesign --force --sign - "$app"
+codesign --verify --strict "$app"
+printf 'Built and ad-hoc signed: %s\n' "$app"
