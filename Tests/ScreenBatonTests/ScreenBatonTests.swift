@@ -176,6 +176,34 @@ private actor FakeDesktop: Desktop {
     }
 }
 
+@Test func startupNeedsSetupUntilConfigurationIsSaved() async throws {
+    let temp = try TemporaryStore()
+    defer { temp.cleanup() }
+    let desktop = FakeDesktop()
+    let session = SwitchSession(desktop: desktop, store: temp.store)
+    await session.start { _ in }
+    #expect(await session.currentStatus().indicator == .unconfigured)
+    try await session.configure(display: external, usb: switchDevice)
+    let reopened = SwitchSession(desktop: desktop, store: temp.store)
+    await reopened.start { _ in }
+    #expect(await reopened.currentStatus().indicator == .paused)
+    #expect(try temp.store.configuration()?.automationEnabled == false)
+    #expect(await desktop.changes.isEmpty)
+}
+
+@Test func startupRecoveryFaultIsNotMistakenForFirstLaunch() async throws {
+    let temp = try TemporaryStore()
+    defer { temp.cleanup() }
+    let desktop = FakeDesktop()
+    _ = try await DisplayOperations(desktop: desktop, store: temp.store).disconnect(configuration)
+    await desktop.setup(scope: RecoveryScope(boot: "boot-B", login: "login-A"))
+    let session = SwitchSession(desktop: desktop, store: temp.store)
+    await session.start { _ in }
+    #expect(await session.currentStatus().indicator == .fault)
+    #expect(try temp.store.ownership() != nil)
+    #expect(await desktop.changes == [false])
+}
+
 @Test func journalPrecedesDisableAndFreshProcessCanRestore() async throws {
     let temp = try TemporaryStore()
     defer { temp.cleanup() }

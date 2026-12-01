@@ -54,6 +54,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var timer: Timer?
     private var workspaceObservers: [NSObjectProtocol] = []
     private var instanceDescriptor: Int32 = -1
+    private var hasInstanceLock = false
+    private var showingSetup = false
+    private var quitting = false
     private let statusItem = NSMenuItem(title: "Starting", action: nil, keyEquivalent: "")
     private let automaticItem = NSMenuItem(title: "Enable automatic switching", action: #selector(toggleAutomatic), keyEquivalent: "")
     private let configureItem = NSMenuItem(title: "Configure display and USB switch...", action: #selector(configure), keyEquivalent: "")
@@ -74,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard instanceDescriptor >= 0, flock(instanceDescriptor, LOCK_EX | LOCK_NB) == 0 else {
                 throw DeskError("ScreenBaton is already running, or its app lock is unavailable.")
             }
+            hasInstanceLock = true
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
             self.item = item
             let menu = NSMenu()
@@ -90,7 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(configureItem)
             menu.addItem(loginItem)
             menu.addItem(.separator())
-            let quit = NSMenuItem(title: "Restore & quit", action: #selector(quit), keyEquivalent: "q")
+            let quit = NSMenuItem(title: "Quit ScreenBaton", action: #selector(quit), keyEquivalent: "q")
             quit.target = self
             menu.addItem(quit)
             item.menu = menu
@@ -109,6 +113,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self.timer = timer
                 RunLoop.main.add(timer, forMode: .common)
                 poll()
+                if await session.currentStatus().indicator == .unconfigured {
+                    configure()
+                }
             }
         } catch {
             show(error)
@@ -120,8 +127,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         latest = status
         statusItem.title = status.message
         automaticItem.state = status.enabled ? .on : .off
-        automaticItem.isEnabled = status.configured && !status.busy && !status.fault
-        configureItem.isEnabled = !status.busy
+        automaticItem.isEnabled = status.configured && !status.busy && !status.fault && !showingSetup && !quitting
+        configureItem.isEnabled = !status.busy && !showingSetup && !quitting
         guard let button = item?.button else { return }
         button.toolTip = status.message
         button.setAccessibilityLabel("ScreenBaton: \(status.message)")
@@ -160,7 +167,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func configure() {
+        guard !showingSetup, !quitting else { return }
+        showingSetup = true
+        configureItem.isEnabled = false
+        automaticItem.isEnabled = false
         Task {
+            defer {
+                showingSetup = false
+                if !NSApplication.shared.setActivationPolicy(.accessory) {
+                    show(DeskError("Could not return ScreenBaton to menu-bar-only mode."))
+                }
+                if let latest { render(latest) }
+            }
             do {
                 try await session.pauseAndRestore()
                 let screens = try await desktop.screens().filter { !$0.builtin }
@@ -184,11 +202,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 usbLabel.frame = NSRect(x: 0, y: 30, width: 370, height: 18)
                 for child in [displayLabel, displayPicker, usbLabel, usbPicker] { view.addSubview(child) }
                 let alert = NSAlert()
-                alert.messageText = "Configure ScreenBaton"
-                alert.informativeText = "Choose the display and switched USB device. Automation stays off until you enable it. Keep the MacBook lid open while using automatic switching."
+                alert.messageText = "Set up ScreenBaton"
+                alert.informativeText = "Choose your shared display and switched USB device. After saving, enable automatic switching from the display icon in the menu bar. Keep your MacBook lid open."
                 alert.accessoryView = view
                 alert.addButton(withTitle: "Save")
                 alert.addButton(withTitle: "Cancel")
+                guard NSApplication.shared.setActivationPolicy(.regular) else {
+                    throw DeskError("Could not show ScreenBaton in the Dock for setup.")
+                }
                 NSApplication.shared.activate(ignoringOtherApps: true)
                 guard alert.runModal() == .alertFirstButtonReturn else { return }
                 try await session.configure(
@@ -230,12 +251,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func quit() {
+        NSApplication.shared.terminate(nil)
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard hasInstanceLock else { return .terminateNow }
+        guard !quitting else { return .terminateLater }
+        quitting = true
         Task {
             do {
                 try await session.pauseAndRestore()
-                NSApplication.shared.terminate(nil)
-            } catch { show(error) }
+                sender.reply(toApplicationShouldTerminate: true)
+            } catch {
+                quitting = false
+                sender.reply(toApplicationShouldTerminate: false)
+                show(error)
+            }
         }
+        return .terminateLater
     }
 
     func applicationWillTerminate(_ notification: Notification) {

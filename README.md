@@ -83,8 +83,18 @@ bash scripts/build-app.sh
 open .build/ScreenBaton.app
 ```
 
-The app has **no normal window or Dock icon**. Look for its display-shaped icon in the
-menu bar. You can also open the app in Finder.
+Quit a running copy before rebuilding its app bundle. When unconfigured, ScreenBaton
+opens setup automatically. It appears in the Dock while setup is open, then returns to
+the menu bar after Save or Cancel. Cancelling leaves it unconfigured, so setup opens again
+on the next launch. A startup recovery fault takes priority over setup.
+
+Once configured, launches stay in the menu bar without opening a window. Choose
+**Configure display and USB switch...** there to reopen setup. You can also open the app
+in Finder, where it has a blue display-and-baton icon with a straight, flat-ended baton.
+
+The build script generates the Finder icon at standard and Retina sizes using the original
+vector artwork in [generate-icon.swift](scripts/generate-icon.swift), then bundles and signs
+the resulting icon with the app. It requires no additional graphics tools or downloaded assets.
 
 The display icon has a state badge:
 
@@ -128,7 +138,8 @@ to resolve this bundled-plugin discovery problem.
 
 1. Select this Mac with the physical KVM button and keep its lid open.
 2. Pause any competing display automation.
-3. Open ScreenBaton's menu and choose **Configure display and USB switch...**.
+3. Open ScreenBaton. Setup opens automatically when unconfigured. To change existing settings,
+   choose **Configure display and USB switch...** from its menu.
 4. Choose the shared external display and the USB device that follows the hardware button.
    Do not choose an unrelated webcam or a permanently attached hub.
 5. Save. Automation remains off until you explicitly enable it.
@@ -153,8 +164,9 @@ the display.
 
 ## Recovery
 
-Use **Pause & restore** from the menu. **Restore & quit** restores an app-owned disconnected
-display before normal exit; a failed restore is reported rather than silently ignored.
+Use **Pause & restore** from the menu. **Quit ScreenBaton** restores an app-owned disconnected
+display before normal exit. Quitting through the Dock during setup uses the same recovery
+path. A failed restore is reported and cancels quitting rather than silently leaving the display disabled.
 
 The same executable has a standalone recovery command:
 
@@ -250,7 +262,7 @@ observation.
 ## Uninstall
 
 Use **Pause & restore**, verify the desktop, disable launch-at-login, and choose
-**Restore & quit**. Then remove the app. Retain recovery state until restoration is confirmed.
+**Quit ScreenBaton**. Then remove the app. Retain recovery state until restoration is confirmed.
 
 ## License and references
 
