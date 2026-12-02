@@ -174,7 +174,8 @@ to resolve this bundled-plugin discovery problem.
 2. Pause any competing display automation.
 3. Open ScreenBaton. Setup opens automatically when unconfigured. To change existing settings,
    choose **Configure display and USB switch...** from its menu.
-4. Choose the shared external display and the USB device that follows the hardware button.
+4. Choose the shared external display. Use **Detect switch…** to test which USB devices
+   follow the hardware button, or choose a USB device manually if you have already verified it.
    Do not choose an unrelated webcam or a permanently attached hub.
 5. Save. Automation remains off until you explicitly enable it.
 6. Choose **Enable automatic switching**, confirm its checkmark, and allow a few seconds
@@ -185,6 +186,26 @@ to resolve this bundled-plugin discovery problem.
 Configure and test each Mac independently. USB serial numbers identify devices when
 available; otherwise identity is tied to the selected port and needs reconfiguration
 if the device moves.
+
+### Detecting the switched USB device
+
+Start with this Mac selected and the MacBook lid open, then choose **Detect switch…** in setup.
+Switch to the other computer for at least five seconds, switch back, and wait five seconds.
+Repeat when the progress message asks for cycle two. The test samples USB presence every
+quarter second and requires each disappearance and return to remain stable for 1.5 seconds.
+
+After two cycles, setup recommends a device that disappeared and returned twice. If several
+devices qualify, choose one from the detected candidates. Confirm that the shared monitor
+followed USB on both cycles before saving: USB observation alone cannot prove which video
+input is selected, and USB-only switching is not supported. Device names are not evidence;
+for example, a dock's Ethernet adapter may remain attached while its other USB devices move.
+
+Detection restores any ScreenBaton-owned disconnected display and pauses automation through
+the normal setup path. The USB test itself does not change displays or save configuration.
+**Stop detection**, Cancel, or closing setup stops capture. A two-minute timeout, sleep,
+closed lid, or USB read error stops the test with guidance to retry. Retry starts with fresh
+observations; duplicate device identities cannot qualify. Manual selection remains available.
+Saving still leaves automation off until you explicitly enable it from the menu bar.
 
 ### Coming from the DeskSwitch prototype
 
