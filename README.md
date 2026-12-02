@@ -73,17 +73,50 @@ ScreenBaton's initial scope.
 
 Other switches and Macs may work, but have not been qualified.
 
-## Build and run
+## Build and install
 
 ```bash
 git clone https://github.com/dpeterson01/ScreenBaton.git
 cd ScreenBaton
 swift test --scratch-path .build/test-validation
 bash scripts/build-app.sh
-open .build/ScreenBaton.app
+open /Applications/ScreenBaton.app
 ```
 
-Quit a running copy before rebuilding its app bundle. When unconfigured, ScreenBaton
+The script builds and ad-hoc signs the app, then installs it into `/Applications`, so it
+appears in Finder's Applications list. It does not launch the app or change your saved
+settings. It refuses to build while ScreenBaton is running or replace an unrelated app,
+verifies the staged copy, and replaces the whole bundle rather than merging new files
+into an older version.
+
+If `/Applications` is not writable, install for your user instead:
+
+```bash
+mkdir -p ~/Applications
+bash scripts/build-app.sh ~/Applications
+open ~/Applications/ScreenBaton.app
+```
+
+Do not keep active copies in both locations. The build is still available in `.build`
+for development, but use your installed copy for normal operation.
+
+### Updating a local installation
+
+Choose **Quit ScreenBaton** before rebuilding or installing an update, then run:
+
+```bash
+git pull --ff-only
+bash scripts/build-app.sh
+open /Applications/ScreenBaton.app
+```
+
+Use the same installation directory each time; if you installed in `~/Applications`,
+pass that directory again and open its copy. Updating the GitHub repository alone does
+not update an installed app; rerun the script. Configuration remains in Application Support.
+
+### Launch behavior
+
+When unconfigured, ScreenBaton
 opens setup automatically. It appears in the Dock while setup is open, then returns to
 the menu bar after Save or Cancel. Cancelling leaves it unconfigured, so setup opens again
 on the next launch. A startup recovery fault takes priority over setup.
@@ -115,8 +148,9 @@ The script creates a locally ad-hoc-signed app. It is not Developer ID signed or
 and there is no public binary release yet. No paid developer membership is needed for a
 local build. Follow normal macOS approval mechanisms; do not disable Gatekeeper.
 
-Before opting into launch-at-login, quit the app and copy it to a stable location such as
-your user's Applications folder. Launch-at-login is optional, not crash supervision.
+Enable launch-at-login from the installed copy, not the development build. Disable it
+before moving the app to a different installation directory, then enable it again from
+the new location. Launch-at-login is optional, not crash supervision.
 
 The separate test cache keeps tests apart from release artifacts. No third-party package
 dependencies are required.
@@ -171,8 +205,8 @@ path. A failed restore is reported and cancels quitting rather than silently lea
 The same executable has a standalone recovery command:
 
 ```bash
-.build/ScreenBaton.app/Contents/MacOS/ScreenBaton status
-.build/ScreenBaton.app/Contents/MacOS/ScreenBaton restore
+/Applications/ScreenBaton.app/Contents/MacOS/ScreenBaton status
+/Applications/ScreenBaton.app/Contents/MacOS/ScreenBaton restore
 ```
 
 If you moved the app, use the corresponding path inside that app bundle.
