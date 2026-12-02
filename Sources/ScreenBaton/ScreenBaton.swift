@@ -186,36 +186,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 guard !screens.isEmpty, !devices.isEmpty else {
                     throw DeskError("Connect and select this Mac's external display and USB switch before configuring.")
                 }
-                let displayPicker = NSPopUpButton(frame: NSRect(x: 0, y: 58, width: 370, height: 28))
-                displayPicker.addItems(withTitles: screens.map { "\($0.label) (\($0.uuid.prefix(8)))" })
-                let usbPicker = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 370, height: 28))
-                usbPicker.addItems(withTitles: devices.map {
-                    "\($0.name) (\($0.identity.vendor):\($0.identity.product), port \($0.identity.location))"
-                })
-                if let index = devices.firstIndex(where: { $0.name == "AV Access iDock" }) {
-                    usbPicker.selectItem(at: index)
-                }
-                let view = NSView(frame: NSRect(x: 0, y: 0, width: 370, height: 110))
-                let displayLabel = NSTextField(labelWithString: "Shared external display")
-                displayLabel.frame = NSRect(x: 0, y: 88, width: 370, height: 18)
-                let usbLabel = NSTextField(labelWithString: "USB device that moves with the hardware button")
-                usbLabel.frame = NSRect(x: 0, y: 30, width: 370, height: 18)
-                for child in [displayLabel, displayPicker, usbLabel, usbPicker] { view.addSubview(child) }
-                let alert = NSAlert()
-                alert.messageText = "Set up ScreenBaton"
-                alert.informativeText = "Choose your shared display and switched USB device. After saving, enable automatic switching from the display icon in the menu bar. Keep your MacBook lid open."
-                alert.accessoryView = view
-                alert.addButton(withTitle: "Save")
-                alert.addButton(withTitle: "Cancel")
                 guard NSApplication.shared.setActivationPolicy(.regular) else {
                     throw DeskError("Could not show ScreenBaton in the Dock for setup.")
                 }
-                NSApplication.shared.activate(ignoringOtherApps: true)
-                guard alert.runModal() == .alertFirstButtonReturn else { return }
-                try await session.configure(
-                    display: screens[displayPicker.indexOfSelectedItem],
-                    usb: devices[usbPicker.indexOfSelectedItem]
+                let setup = SetupController(
+                    desktop: desktop, screens: screens, devices: devices, saved: try store.configuration()
                 )
+                guard let selection = await setup.run() else { return }
+                try await session.configure(display: selection.display, usb: selection.usb)
             } catch { show(error); await session.report(error) }
         }
     }

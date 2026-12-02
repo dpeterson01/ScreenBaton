@@ -299,3 +299,49 @@ private actor FakeDesktop: Desktop {
     #expect(!portBound.matches(moved))
     #expect(!switchDevice.identity.matches(USBIdentity(vendor: 1, product: 2, serial: "another", location: 10)))
 }
+
+@MainActor
+@Test func setupCancellationStopsDetectionWithoutChangingDisplaysOrSettings() async throws {
+    _ = NSApplication.shared
+    let temp = try TemporaryStore()
+    defer { temp.cleanup() }
+    try temp.store.save(configuration)
+    let desktop = FakeDesktop()
+    await desktop.setup(usb: [switchDevice])
+    let setup = SetupController(
+        desktop: desktop, screens: [external], devices: [switchDevice], saved: configuration
+    )
+    let window = try #require(setup.window)
+    let content = try #require(window.contentView)
+    func descendants(_ view: NSView) -> [NSView] {
+        [view] + view.subviews.flatMap { descendants($0) }
+    }
+    let views = descendants(content)
+    let detect = try #require(views.compactMap { $0 as? NSButton }.first { $0.title == "Detect switch…" })
+    detect.performClick(nil)
+    await Task.yield()
+    #expect(setup.windowShouldClose(window) == false)
+    await Task.yield()
+    #expect(!window.isVisible)
+    #expect(await desktop.changes.isEmpty)
+    #expect(try temp.store.configuration()?.automationEnabled == true)
+    #expect(try temp.store.ownership() == nil)
+}
+
+@MainActor
+@Test func setupHasNoImplicitUSBSelectionAndFitsItsWindow() throws {
+    _ = NSApplication.shared
+    let setup = SetupController(
+        desktop: FakeDesktop(), screens: [external], devices: [switchDevice], saved: nil
+    )
+    let content = try #require(setup.window?.contentView)
+    content.layoutSubtreeIfNeeded()
+    let stack = try #require(content.subviews.first as? NSStackView)
+    let save = try #require(stack.arrangedSubviews.last as? NSStackView)
+        .arrangedSubviews.compactMap { $0 as? NSButton }.first { $0.title == "Save" }
+    #expect(save?.isEnabled == false)
+    #expect(stack.frame.minX >= 0)
+    #expect(stack.frame.maxX <= content.bounds.width)
+    #expect(stack.frame.minY >= 0)
+    #expect(stack.frame.maxY <= content.bounds.height)
+}
