@@ -7,6 +7,8 @@ final class SetupController: NSWindowController, NSWindowDelegate {
     struct Selection {
         let display: Screen
         let usb: USBDevice
+        let automatic: Bool
+        let additional: [USBDevice]
     }
 
     private let desktop: any Desktop
@@ -16,12 +18,14 @@ final class SetupController: NSWindowController, NSWindowDelegate {
     private let usbPicker = NSPopUpButton()
     private let detectButton = NSButton(title: "Detect switch…", target: nil, action: nil)
     private let saveButton = NSButton(title: "Save", target: nil, action: nil)
+    private let automatic = NSButton(checkboxWithTitle: "Enable automatic switching after saving", target: nil, action: nil)
     private let confirmation = NSButton(checkboxWithTitle:
         "The shared monitor switched with USB on both cycles.", target: nil, action: nil)
     private let progress = NSTextField(wrappingLabelWithString:
         "Select this Mac on your KVM, then choose Detect switch. Manual USB selection is also available.")
     private var detectionTask: Task<Void, Never>?
     private var continuation: CheckedContinuation<Selection?, Never>?
+    private var group: [USBDevice] = []
     private var detected = false
     private var saving = false
     private var observers: [NSObjectProtocol] = []
@@ -42,7 +46,9 @@ final class SetupController: NSWindowController, NSWindowDelegate {
             displayPicker.selectItem(at: index)
         }
         populateDevices(devices, placeholder: "Choose a device or use Detect switch")
-        if let saved, let index = devices.firstIndex(where: { saved.usb.identity.matches($0.identity) }) {
+        if let saved, saved.switches.count > 1 {
+            offerGroup(saved.switches, title: "Use saved group")
+        } else if let saved, let index = devices.firstIndex(where: { saved.usb.identity.matches($0.identity) }) {
             usbPicker.selectItem(at: index + 1)
         }
         usbPicker.target = self
@@ -52,6 +58,7 @@ final class SetupController: NSWindowController, NSWindowDelegate {
         saveButton.target = self
         saveButton.action = #selector(save)
         saveButton.keyEquivalent = "\r"
+        automatic.state = saved?.automationEnabled == false ? .off : .on
         confirmation.target = self
         confirmation.action = #selector(selectionChanged)
         confirmation.isHidden = true
@@ -62,10 +69,10 @@ final class SetupController: NSWindowController, NSWindowDelegate {
         buttons.alignment = .centerY
         let stack = NSStackView(views: [
             NSTextField(wrappingLabelWithString:
-                "Automation is paused. Keep the MacBook lid open. Saving does not enable automation."),
+                "Switching is paused during setup. Keep the MacBook lid open."),
             NSTextField(labelWithString: "Shared external display"), displayPicker,
             NSTextField(labelWithString: "USB device that moves with the hardware button"), usbPicker,
-            detectButton, progress, confirmation, buttons,
+            detectButton, progress, confirmation, automatic, buttons,
         ])
         stack.orientation = .vertical
         stack.alignment = .leading
@@ -112,12 +119,19 @@ final class SetupController: NSWindowController, NSWindowDelegate {
     }
 
     private func populateDevices(_ values: [USBDevice], placeholder: String) {
+        group = []
         devices = values
         usbPicker.removeAllItems()
         usbPicker.addItem(withTitle: placeholder)
         usbPicker.addItems(withTitles: values.map {
             "\($0.name) (\($0.identity.vendor):\($0.identity.product), port \($0.identity.location))"
         })
+    }
+
+    private func offerGroup(_ values: [USBDevice], title: String) {
+        group = values
+        usbPicker.addItem(withTitle: "\(title) (\(values.count) devices)")
+        usbPicker.selectItem(at: devices.count + 1)
     }
 
     @objc private func selectionChanged() {
@@ -161,20 +175,25 @@ final class SetupController: NSWindowController, NSWindowDelegate {
                     try Task.checkCancellation()
                     let now = ProcessInfo.processInfo.systemUptime
                     detection.observe(current, now: now)
-                    if !detection.candidates.isEmpty {
+                    if detection.resultsReady(now: now) || (now >= deadline && !detection.candidates.isEmpty) {
                         populateDevices(detection.candidates, placeholder: "Choose a detected device")
                         if devices.count == 1 { usbPicker.selectItem(at: 1) }
+                        else { offerGroup(devices, title: "Use all detected devices") }
                         detected = true
                         confirmation.isHidden = false
                         finishDetection()
                         progress.stringValue = devices.count == 1
                             ? "\(devices[0].name) disappeared and returned in both cycles. Confirm the monitor followed the same button before saving."
-                            : "\(devices.count) devices disappeared and returned in both cycles. Choose one, then confirm the monitor followed USB."
+                            : "\(devices.count) devices disappeared and returned in both cycles. Use all to disconnect only when every device leaves, or select one."
                         selectionChanged()
                         return
                     }
                     guard now < deadline else {
                         throw DeskError("No device completed two stable cycles within 2 minutes. Select this Mac and retry, or choose a USB device manually.")
+                    }
+                    if !detection.candidates.isEmpty {
+                        progress.stringValue = "Both cycles complete. Waiting for remaining USB devices to reconnect…"
+                        continue
                     }
                     progress.stringValue = detection.isAway
                         ? "USB departure detected. Switch back to this Mac and wait 5 seconds."
@@ -214,15 +233,17 @@ final class SetupController: NSWindowController, NSWindowDelegate {
         confirmation.isEnabled = false
         Task {
             do {
-                let usb = devices[usbPicker.indexOfSelectedItem - 1]
+                let index = usbPicker.indexOfSelectedItem - 1
+                let selected = index == devices.count ? group : [devices[index]]
+                guard let usb = selected.first else { throw DeskError("Choose a USB device.") }
                 let display = screens[displayPicker.indexOfSelectedItem]
                 let current = try await desktop.devices()
-                guard current.filter({ usb.identity.matches($0.identity) }).count == 1,
+                guard selected.allSatisfy({ device in current.filter { device.identity.matches($0.identity) }.count == 1 }),
                       try await desktop.screens().contains(where: { $0.uuid == display.uuid && $0.active }) else {
                     throw DeskError("Select this Mac and reconnect the chosen display and USB device before saving.")
                 }
                 guard continuation != nil else { return }
-                finish(Selection(display: display, usb: usb))
+                finish(Selection(display: display, usb: usb, automatic: automatic.state == .on, additional: Array(selected.dropFirst())))
             } catch {
                 guard continuation != nil else { return }
                 progress.stringValue = String(describing: error)

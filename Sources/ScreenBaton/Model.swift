@@ -48,7 +48,20 @@ struct Configuration: Codable, Sendable {
     let displayUUID: String
     let usb: USBDevice
     var automationEnabled: Bool
-    let osBuild: String
+    var osBuild: String
+    var additionalUSB: [USBDevice]? = nil
+    var switches: [USBDevice] { [usb] + (additionalUSB ?? []) }
+
+    func presence(in devices: [USBDevice]) throws -> [Bool] {
+        var used = Set<Int>()
+        return try switches.map { saved in
+            let matches = devices.indices.filter { saved.identity.matches(devices[$0].identity) }
+            guard matches.count <= 1 else { throw DeskError("Ambiguous USB identity. Check setup.") }
+            guard let index = matches.first else { return false }
+            guard used.insert(index).inserted else { throw DeskError("Overlapping USB identities. Check setup.") }
+            return true
+        }
+    }
 }
 
 enum JournalPhase: String, Codable, Sendable {

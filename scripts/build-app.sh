@@ -8,7 +8,9 @@ if [[ $# -gt 1 ]]; then
 fi
 directory="${1:-/Applications}"
 destination="$directory/ScreenBaton.app"
-if pgrep -x ScreenBaton >/dev/null; then
+if [[ "$directory" == --package-only ]]; then
+    :
+elif pgrep -x ScreenBaton >/dev/null; then
     printf 'Choose Quit ScreenBaton before building and installing the app.\n' >&2
     exit 1
 else
@@ -18,7 +20,7 @@ else
         exit 1
     fi
 fi
-if [[ ! -d "$directory" || ! -w "$directory" ]]; then
+if [[ "$directory" != --package-only && ( ! -d "$directory" || ! -w "$directory" ) ]]; then
     printf 'Installation directory must exist and be writable: %s\n' "$directory" >&2
     printf 'You can create ~/Applications and pass it as the installation directory.\n' >&2
     exit 1
@@ -35,10 +37,15 @@ if [[ -d "$destination" ]]; then
     fi
 fi
 
-swift build -c release
+bash scripts/prepare-sparkle.sh
+swift build -c release -Xswiftc -F -Xswiftc "$PWD/.build/sparkle" \
+    -Xlinker -F -Xlinker "$PWD/.build/sparkle" -Xlinker -rpath -Xlinker @executable_path/../Frameworks
 bin="$(swift build -c release --show-bin-path)"
 app="$PWD/.build/ScreenBaton.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+mkdir -p "$app/Contents/Frameworks"
+ditto .build/sparkle/Sparkle.framework "$app/Contents/Frameworks/Sparkle.framework"
+cp .build/sparkle/LICENSE "$app/Contents/Resources/Sparkle-LICENSE"
 cp "$bin/ScreenBaton" "$app/Contents/MacOS/ScreenBaton"
 swift scripts/generate-icon.swift "$PWD/.build/ScreenBaton.iconset"
 iconutil --convert icns --output "$app/Contents/Resources/ScreenBaton.icns" "$PWD/.build/ScreenBaton.iconset"
@@ -48,13 +55,18 @@ iconutil --convert icns --output "$app/Contents/Resources/ScreenBaton.icns" "$PW
 /usr/libexec/PlistBuddy -c 'Add :CFBundleIdentifier string io.github.dpeterson01.ScreenBaton' "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Add :CFBundleName string ScreenBaton' "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Add :CFBundlePackageType string APPL' "$app/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c 'Add :CFBundleShortVersionString string 0.1.0' "$app/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c 'Add :CFBundleVersion string 3' "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Add :CFBundleShortVersionString string 0.2.0' "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Add :CFBundleVersion string 4' "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Add :LSMinimumSystemVersion string 14.0' "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Add :LSUIElement bool true' "$app/Contents/Info.plist"
+plutil -insert SUPublicEDKey -string '1Sj1Gv40DOY7CcSObG0rpck+JkRHn1Q382NHzXCJv48=' "$app/Contents/Info.plist"
+plutil -insert SUFeedURL -string 'https://github.com/dpeterson01/ScreenBaton/releases/latest/download/appcast.xml' "$app/Contents/Info.plist"
+plutil -insert SUEnableAutomaticChecks -bool NO "$app/Contents/Info.plist"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 printf 'Built and ad-hoc signed: %s\n' "$app"
+
+if [[ "$directory" == --package-only ]]; then exit 0; fi
 
 staging="$(mktemp -d "$directory/.ScreenBaton-install.XXXXXX")"
 cleanup() {

@@ -7,13 +7,8 @@ struct DisplayOperations: Sendable {
     let store: Store
 
     func usbPresent(_ configuration: Configuration) async throws -> Bool {
-        let matches = try await desktop.devices().filter {
-            configuration.usb.identity.matches($0.identity)
-        }
-        guard matches.count <= 1 else {
-            throw DeskError("Multiple USB devices match the switch. Automation is paused.")
-        }
-        return matches.count == 1
+        try await configuration.presence(in: desktop.devices()).contains(true)
+
     }
 
     func disconnect(
