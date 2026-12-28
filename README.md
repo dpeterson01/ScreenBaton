@@ -100,6 +100,22 @@ open ~/Applications/ScreenBaton.app
 Do not keep active copies in both locations. The build is still available in `.build`
 for development, but use your installed copy for normal operation.
 
+### Checking and installing updates
+
+The menu shows the installed version and checks GitHub Releases on launch when due and
+roughly every 24 hours while running. **Check for Updates…** runs immediately. A newer
+stable release offers **Install ScreenBaton…**. Sparkle verifies the signed update and
+manages installation and relaunch. No release is installed automatically. Checks contact
+GitHub with a standard HTTPS request without sending device or configuration data.
+
+For maintainers, increment both version fields in the build script and run
+`bash scripts/package-release.sh` on the signing Mac. It uses the dedicated
+`io.github.dpeterson01.ScreenBaton` Sparkle signing key in the login Keychain.
+Keep a secure backup of that key. Publish the generated ZIP and appcast.xml together
+on a stable GitHub release tagged vMAJOR.MINOR.PATCH. Packaging does not publish.
+Build on the target architecture, and verify compatibility and macOS distribution
+requirements before releasing. Update signatures do not replace Developer ID or notarization.
+
 ### Updating a local installation
 
 Choose **Quit ScreenBaton** before rebuilding or installing an update, then run:
@@ -144,16 +160,16 @@ Hover over the icon for the current status, or open its menu for more detail. Ba
 also distinguish the states without relying on color. The display outline adapts to light
 and dark appearances.
 
-The script creates a locally ad-hoc-signed app. It is not Developer ID signed or notarized,
-and there is no public binary release yet. No paid developer membership is needed for a
+The script creates a locally ad-hoc-signed app. The app is not Developer ID signed or notarized.
+No paid developer membership is needed for a
 local build. Follow normal macOS approval mechanisms; do not disable Gatekeeper.
 
 Enable launch-at-login from the installed copy, not the development build. Disable it
 before moving the app to a different installation directory, then enable it again from
 the new location. Launch-at-login is optional, not crash supervision.
 
-The separate test cache keeps tests apart from release artifacts. No third-party package
-dependencies are required.
+The test suite runs without third-party packages. The app build downloads a pinned Sparkle
+framework from GitHub, verifies its SHA-256 checksum and caches it under .build.
 
 Some Swift 6.4 Command Line Tools builds fail to discover the bundled `TestingMacros`
 plugin, even with a fresh cache. If that error occurs and you use Command Line Tools
@@ -177,9 +193,10 @@ to resolve this bundled-plugin discovery problem.
 4. Choose the shared external display. Use **Detect switch…** to test which USB devices
    follow the hardware button, or choose a USB device manually if you have already verified it.
    Do not choose an unrelated webcam or a permanently attached hub.
-5. Save. Automation remains off until you explicitly enable it.
-6. Choose **Enable automatic switching**, confirm its checkmark, and allow a few seconds
-   for the status to become **Automatic: this Mac selected**.
+5. **Enable automatic switching after saving** is checked for new setups. Existing setups
+   show the saved preference. Save to apply your choices.
+6. Allow a few seconds for **Automatic: this Mac selected**. If previously paused, choose
+   **Enable automatic switching** in the menu once. No new detection is required.
 7. Switch away and back. Verify that the display is actually removed from the departing
    Mac's desktop and restored on return, rather than merely showing black.
 
@@ -195,7 +212,9 @@ Repeat when the progress message asks for cycle two. The test samples USB presen
 quarter second and requires each disappearance and return to remain stable for 1.5 seconds.
 
 After two cycles, setup recommends a device that disappeared and returned twice. If several
-devices qualify, choose one from the detected candidates. Confirm that the shared monitor
+devices qualify, setup offers **Use all detected devices** or a single candidate.
+With a group, all must disappear to disconnect and any one can trigger restoration.
+Existing single-device setups stay unchanged until you run detection and save. Confirm that the shared monitor
 followed USB on both cycles before saving: USB observation alone cannot prove which video
 input is selected, and USB-only switching is not supported. Device names are not evidence;
 for example, a dock's Ethernet adapter may remain attached while its other USB devices move.
@@ -205,7 +224,23 @@ the normal setup path. The USB test itself does not change displays or save conf
 **Stop detection**, Cancel, or closing setup stops capture. A two-minute timeout, sleep,
 closed lid, or USB read error stops the test with guidance to retry. Retry starts with fresh
 observations; duplicate device identities cannot qualify. Manual selection remains available.
-Saving still leaves automation off until you explicitly enable it from the menu bar.
+Setup waits three extra seconds after the first result for slower devices behind a hub.
+Cancelling setup resumes the saved preference. Quitting restores the desktop and keeps that
+preference for next launch. **Pause & restore** and standalone recovery stay paused across
+launches. Older installations may have saved a pause on quit. Enable switching once to resume.
+
+### Diagnosing missed switches
+
+Open **Diagnostics** for a snapshot of the display, each USB device and up to 50 recent events from this launch. If ScreenBaton is waiting for the saved device, select this Mac
+and reconnect the dock to the original port. Devices without serial numbers are port-specific.
+For a history of USB presence changes, arming, sleep, display operations and faults, run:
+
+```bash
+/usr/bin/log show --last 1h --style compact --predicate 'subsystem == "io.github.dpeterson01.ScreenBaton" AND category == "Switching"'
+```
+
+These events use the macOS unified log. Retention depends on macOS. The app does not include
+USB serial numbers or display UUIDs in these events.
 
 ### Coming from the DeskSwitch prototype
 
@@ -270,8 +305,10 @@ Additional safeguards:
 - The app and recovery command share an operation lock and write-ahead ownership journal.
 - Unexpected external display activation pauses automation instead of fighting the user.
 - Operation failures trigger bounded recovery and pause, not endless retries.
-- An OS build change stops automatic control until reconfiguration and a new manual
-  compatibility check.
+- After macOS updates, ScreenBaton checks the saved display, USB group, recovery session,
+  lid, layout and private symbol availability. If checks fail, select this Mac and choose
+  **Diagnostics → Retry macOS validation**. These checks cannot guarantee the private
+  functions will work. Verify a physical cycle after updates.
 - Exact restoration of individual application windows is not implemented.
 
 If macOS has already restored the selected display in a new session, old ownership is

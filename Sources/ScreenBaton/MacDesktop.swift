@@ -46,6 +46,7 @@ actor MacDesktop: Desktop {
 
     func knownIDs() throws -> [UInt32] {
         _ = try screens()
+        _ = try symbol("CGSConfigureDisplayEnabled")
         let list = unsafeBitCast(try symbol("CGSGetDisplayList"), to: Known.self)
         var ids = [UInt32](repeating: 0, count: 64)
         var count: UInt32 = 0

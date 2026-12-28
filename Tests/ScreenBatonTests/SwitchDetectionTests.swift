@@ -96,3 +96,17 @@ private func cycle(_ detection: inout SwitchDetection, remaining: [USBDevice], r
     cycle(&empty, remaining: [], returned: [dock], at: 1)
     #expect(empty.candidates.isEmpty)
 }
+
+@Test func detectionWaitsForDockBehindFasterHub() {
+    let hub = device("Hub", serial: "hub")
+    let dock = device("Dock", serial: "dock")
+    let all = [hub, dock]
+    var detection = SwitchDetection(devices: all, now: 0)
+    cycle(&detection, remaining: [], returned: all, at: 1)
+    cycle(&detection, remaining: [], returned: [hub], at: 10)
+    #expect(!detection.resultsReady(now: 16))
+    detection.observe(all, now: 17)
+    detection.observe(all, now: 19)
+    #expect(detection.resultsReady(now: 19))
+    #expect(detection.candidates == all)
+}

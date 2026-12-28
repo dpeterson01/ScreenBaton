@@ -49,6 +49,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let desktop: MacDesktop
     private let store: Store
     private let session: SwitchSession
+    private let updates = UpdateMenu()
     private var item: NSStatusItem?
     private var watcher: USBWatcher?
     private var timer: Timer?
@@ -93,6 +94,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(restore)
             menu.addItem(configureItem)
             menu.addItem(loginItem)
+            menu.addItem(withTitle: "Diagnostics…", action: #selector(diagnostics), keyEquivalent: "").target = self
+            updates.attach(to: menu)
             menu.addItem(.separator())
             let quit = NSMenuItem(title: "Quit ScreenBaton", action: #selector(quit), keyEquivalent: "q")
             quit.target = self
@@ -148,6 +151,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { await session.poll() }
     }
 
+    @objc private func diagnostics() {
+        Task {
+            let alert = NSAlert()
+            alert.messageText = "ScreenBaton diagnostics"
+            let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 480, height: 330))
+            scroll.hasVerticalScroller = true
+            let text = NSTextView(frame: scroll.bounds)
+            text.isEditable = false
+            text.isVerticallyResizable = true
+            let report = await session.diagnostics()
+            text.string = report
+            scroll.documentView = text
+            alert.accessoryView = scroll
+            alert.addButton(withTitle: "Done")
+            if let saved = try? store.configuration(), saved.osBuild != (try? await desktop.osBuild()),
+               !showingSetup {
+                alert.addButton(withTitle: "Retry macOS validation")
+            }
+            NSApp.activate(ignoringOtherApps: true)
+            if alert.runModal() == .alertSecondButtonReturn {
+                do { try await session.retryValidation() } catch { show(error) }
+            }
+        }
+    }
+
     @objc private func toggleAutomatic() {
         let enable = latest?.enabled != true
         Task {
@@ -180,7 +208,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if let latest { render(latest) }
             }
             do {
-                try await session.pauseAndRestore()
+                try await session.suspendAndRestore()
                 let screens = try await desktop.screens().filter { !$0.builtin }
                 let devices = try await desktop.devices()
                 guard !screens.isEmpty, !devices.isEmpty else {
@@ -192,9 +220,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let setup = SetupController(
                     desktop: desktop, screens: screens, devices: devices, saved: try store.configuration()
                 )
-                guard let selection = await setup.run() else { return }
-                try await session.configure(display: selection.display, usb: selection.usb)
-            } catch { show(error); await session.report(error) }
+                guard let selection = await setup.run() else {
+                    if !quitting { await session.resumeAfterSetup() }
+                    return
+                }
+                guard !quitting else { return }
+                try await session.configure(display: selection.display, usb: selection.usb, automatic: selection.automatic, additional: selection.additional)
+            } catch {
+                if !quitting { await session.resumeAfterSetup() }
+                show(error)
+            }
         }
     }
 
@@ -238,7 +273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         quitting = true
         Task {
             do {
-                try await session.pauseAndRestore()
+                try await session.suspendAndRestore()
                 sender.reply(toApplicationShouldTerminate: true)
             } catch {
                 quitting = false

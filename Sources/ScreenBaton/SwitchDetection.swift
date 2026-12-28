@@ -11,6 +11,7 @@ struct SwitchDetection {
         var ambiguous = false
     }
 
+    private var firstQualifiedAt: TimeInterval?
     private var tracks: [Track]
     let settle: TimeInterval
 
@@ -37,6 +38,17 @@ struct SwitchDetection {
             tracks[index].stable = present
             if present { tracks[index].cycles += 1 }
         }
+        if candidates.isEmpty {
+            firstQualifiedAt = nil
+        } else if firstQualifiedAt == nil {
+            firstQualifiedAt = now
+        }
+    }
+
+    // Downstream devices can enumerate several seconds after their parent hub.
+    func resultsReady(now: TimeInterval) -> Bool {
+        guard let firstQualifiedAt else { return false }
+        return now - firstQualifiedAt >= 3
     }
 
     var candidates: [USBDevice] {

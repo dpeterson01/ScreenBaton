@@ -183,11 +183,14 @@ private actor FakeDesktop: Desktop {
     let session = SwitchSession(desktop: desktop, store: temp.store)
     await session.start { _ in }
     #expect(await session.currentStatus().indicator == .unconfigured)
+    await desktop.setup(usb: [switchDevice])
     try await session.configure(display: external, usb: switchDevice)
+    #expect(await session.currentStatus().enabled)
+    try await session.suspendAndRestore()
     let reopened = SwitchSession(desktop: desktop, store: temp.store)
     await reopened.start { _ in }
-    #expect(await reopened.currentStatus().indicator == .paused)
-    #expect(try temp.store.configuration()?.automationEnabled == false)
+    #expect(await reopened.currentStatus().indicator == .waiting)
+    #expect(try temp.store.configuration()?.automationEnabled == true)
     #expect(await desktop.changes.isEmpty)
 }
 
@@ -344,4 +347,93 @@ private actor FakeDesktop: Desktop {
     #expect(stack.frame.maxX <= content.bounds.width)
     #expect(stack.frame.minY >= 0)
     #expect(stack.frame.maxY <= content.bounds.height)
+}
+
+@Test func temporaryPauseResumesUnlessExplicitlyPaused() async throws {
+    let temp = try TemporaryStore()
+    defer { temp.cleanup() }
+    try temp.store.save(configuration)
+    let desktop = FakeDesktop()
+    let session = SwitchSession(desktop: desktop, store: temp.store)
+    await session.start { _ in }
+    try await session.suspendAndRestore()
+    #expect(!(await session.currentStatus().enabled))
+    #expect(try temp.store.configuration()?.automationEnabled == true)
+    await session.resumeAfterSetup()
+    #expect(await session.currentStatus().indicator == .waiting)
+    try await session.suspendAndRestore()
+    try await DisplayOperations(desktop: desktop, store: temp.store).restore(pauseAutomation: true)
+    await session.resumeAfterSetup()
+    #expect(await session.currentStatus().indicator == .paused)
+    #expect(try temp.store.configuration()?.usb == switchDevice)
+    #expect(await desktop.changes.isEmpty)
+}
+
+@Test func explicitPauseSurvivesQuitAndRelaunch() async throws {
+    let temp = try TemporaryStore()
+    defer { temp.cleanup() }
+    try temp.store.save(configuration)
+    let desktop = FakeDesktop()
+    let session = SwitchSession(desktop: desktop, store: temp.store)
+    await session.start { _ in }
+    try await session.pauseAndRestore()
+    try await session.suspendAndRestore()
+    let reopened = SwitchSession(desktop: desktop, store: temp.store)
+    await reopened.start { _ in }
+    #expect(await reopened.currentStatus().indicator == .paused)
+    #expect(try temp.store.configuration()?.displayUUID == external.uuid)
+}
+
+@Test func groupedUSBOnlyDisconnectsAfterAllLeave() async throws {
+    let temp = try TemporaryStore()
+    defer { temp.cleanup() }
+    let desktop = FakeDesktop()
+    let hub = USBDevice(name: "Hub", identity: USBIdentity(vendor: 2, product: 3, serial: nil, location: 11))
+    var group = configuration
+    group.additionalUSB = [hub]
+    try temp.store.save(group)
+    let saved = try #require(try temp.store.configuration())
+    let ops = DisplayOperations(desktop: desktop, store: temp.store)
+    for single in [hub, switchDevice] {
+        await desktop.setup(usb: [single])
+        #expect(try await ops.usbPresent(saved))
+        #expect(try await ops.disconnect(saved) == .superseded)
+    }
+    await desktop.setup(usb: [])
+    #expect(try await !ops.usbPresent(saved))
+    #expect(await desktop.changes.isEmpty)
+    #expect(throws: DeskError.self) { try saved.presence(in: [hub, hub]) }
+}
+
+@Test func updatedOSWaitsForHardwareAndPreservesPreferences() async throws {
+    let temp = try TemporaryStore()
+    defer { temp.cleanup() }
+    var old = configuration
+    old.osBuild = "older"
+    old.automationEnabled = false
+    try temp.store.save(old)
+    let desktop = FakeDesktop()
+    let session = SwitchSession(desktop: desktop, store: temp.store)
+    await session.start { _ in }
+    #expect(await session.currentStatus().fault)
+    #expect(try temp.store.configuration()?.osBuild == "older")
+    await desktop.setup(usb: [switchDevice])
+    try await session.retryValidation()
+    #expect(try temp.store.configuration()?.osBuild == "test-OS")
+    #expect(await session.currentStatus().indicator == .paused)
+    let report = await session.diagnostics()
+    #expect(report.contains("Test switch — connected"))
+    #expect(report.contains("validated after macOS update"))
+    #expect(!report.contains("switch-A"))
+    #expect(await desktop.changes.isEmpty)
+}
+
+@Test func updatesRequireANewerStableReleaseWithFeed() throws {
+    let release = PublishedRelease(tag_name: "v0.10.0", draft: false, prerelease: false, assets: [.init(name: "appcast.xml")])
+    #expect(try release.upgrade(from: "0.9.9") == "0.10.0")
+    #expect(try release.upgrade(from: "0.10.0") == nil)
+    #expect(try release.upgrade(from: "1.0.0") == nil)
+    #expect(PublishedRelease.components("v1.0.0-beta") == nil)
+    let incomplete = PublishedRelease(tag_name: "v1.0.0", draft: false, prerelease: false, assets: [])
+    #expect(throws: DeskError.self) { try incomplete.upgrade(from: "0.2.0") }
 }
