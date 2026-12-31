@@ -1,6 +1,6 @@
 import Foundation
 
-enum DisconnectResult: Equatable, Sendable { case disconnected, superseded }
+enum DisconnectResult: Equatable, Sendable { case disconnected, superseded, offline }
 
 struct DisplayOperations: Sendable {
     let desktop: any Desktop
@@ -25,6 +25,8 @@ struct DisplayOperations: Sendable {
         }
         let screens = try await desktop.screens()
         let matches = screens.filter { $0.uuid == configuration.displayUUID }
+        // macOS can remove the dock between the session poll and this locked check.
+        if matches.isEmpty { return .offline }
         guard matches.count == 1, let target = matches.first, !target.builtin, target.active,
               !screens.contains(where: \.mirrored),
               screens.contains(where: { $0.builtin && $0.active && $0.width > 0 && $0.height > 0 }),

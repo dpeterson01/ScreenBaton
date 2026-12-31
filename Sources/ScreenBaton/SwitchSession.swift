@@ -14,6 +14,7 @@ actor SwitchSession {
     private var busy = false
     private var polling = false
     private var sleeping = false
+    private var offline = false
     private var fault: String?
     private var message = "Starting"
     private var disconnectTimes: [TimeInterval] = []
@@ -117,7 +118,8 @@ actor SwitchSession {
             guard try await desktop.osBuild() == configuration.osBuild else {
                 throw DeskError("macOS build changed; reconfigure and re-test first.")
             }
-            guard try await operations.usbPresent(configuration) else {
+            let online = try await desktop.screens().contains { $0.uuid == configuration.displayUUID }
+            if online, try await !operations.usbPresent(configuration) {
                 throw DeskError("Select this Mac with the hardware button before enabling automation.")
             }
         }
@@ -145,6 +147,7 @@ actor SwitchSession {
 
     // Setup and quit must restore the desktop without overwriting the saved preference.
     func suspendAndRestore() async throws {
+        offline = false
         policy.enable(false, now: now)
         let deadline = ContinuousClock.now.advanced(by: .seconds(20))
         while busy {
@@ -195,6 +198,16 @@ actor SwitchSession {
         publish()
     }
 
+    private func markOffline() {
+        if !offline {
+            policy.reset(now: now)
+            offline = true
+            lastPresence = nil
+        }
+        message = "Offline — waiting for the shared display"
+        publish()
+    }
+
     func poll() async {
         guard let configuration, policy.enabled, fault == nil, !busy, !sleeping, !polling else { return }
         polling = true
@@ -206,6 +219,19 @@ actor SwitchSession {
                 message = "Paused by standalone recovery"
                 publish()
                 return
+            }
+            let owned = try store.ownership()
+            let beforeScreens = policy.generation
+            let screens = try await desktop.screens()
+            guard beforeScreens == policy.generation, !busy, !sleeping else { return }
+            // A display hidden by ScreenBaton is expected to be missing until USB returns.
+            if owned == nil && !screens.contains(where: { $0.uuid == configuration.displayUUID }) {
+                markOffline()
+                return
+            }
+            if offline {
+                offline = false
+                policy.reset(now: now)
             }
             let generation = policy.generation
             let presence = try await configuration.presence(in: desktop.devices())
@@ -220,10 +246,7 @@ actor SwitchSession {
             }
             policy.observe(present: present, now: now)
             guard !busy, fault == nil else { publish(); return }
-            let owned = try store.ownership()
             if let owned {
-                let screens = try await desktop.screens()
-                guard !busy else { return }
                 if policy.enabled, screens.contains(where: { $0.uuid == owned.displayUUID && $0.active }) {
                     let lease = try await store.lock()
                     defer { withExtendedLifetime(lease) {} }
@@ -259,8 +282,12 @@ actor SwitchSession {
                 let result = try await operations.disconnect(configuration) { [weak self] in
                     await self?.mayDisconnect(generation: generation) == true
                 }
-                if case .disconnected = result { disconnectTimes.append(now) }
                 busy = false
+                if result == .offline {
+                    markOffline()
+                    return
+                }
+                if case .disconnected = result { disconnectTimes.append(now) }
                 message = result == .disconnected ? "Switched away; shared display disconnected" : "Switch returned; disconnect cancelled"
                 publish()
             case .restore:
@@ -308,7 +335,7 @@ actor SwitchSession {
     private func status() -> SessionStatus {
         SessionStatus(
             message: message, enabled: policy.enabled, armed: policy.armed, busy: busy,
-            fault: fault != nil, configured: configuration != nil
+            fault: fault != nil, configured: configuration != nil, offline: offline
         )
     }
 

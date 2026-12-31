@@ -42,6 +42,10 @@ swift build -c release -Xswiftc -F -Xswiftc "$PWD/.build/sparkle" \
     -Xlinker -F -Xlinker "$PWD/.build/sparkle" -Xlinker -rpath -Xlinker @executable_path/../Frameworks
 bin="$(swift build -c release --show-bin-path)"
 app="$PWD/.build/ScreenBaton.app"
+if [[ "$directory" == --package-only && -n "${SCREENBATON_STAGE:-}" ]]; then
+    app="$SCREENBATON_STAGE/ScreenBaton.app"
+    mkdir "$app"
+fi
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 mkdir -p "$app/Contents/Frameworks"
 ditto .build/sparkle/Sparkle.framework "$app/Contents/Frameworks/Sparkle.framework"
@@ -55,8 +59,8 @@ iconutil --convert icns --output "$app/Contents/Resources/ScreenBaton.icns" "$PW
 /usr/libexec/PlistBuddy -c 'Add :CFBundleIdentifier string io.github.dpeterson01.ScreenBaton' "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Add :CFBundleName string ScreenBaton' "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Add :CFBundlePackageType string APPL' "$app/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c 'Add :CFBundleShortVersionString string 0.2.0' "$app/Contents/Info.plist"
-/usr/libexec/PlistBuddy -c 'Add :CFBundleVersion string 4' "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Add :CFBundleShortVersionString string 0.2.1' "$app/Contents/Info.plist"
+/usr/libexec/PlistBuddy -c 'Add :CFBundleVersion string 5' "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Add :LSMinimumSystemVersion string 14.0' "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c 'Add :LSUIElement bool true' "$app/Contents/Info.plist"
 plutil -insert SUPublicEDKey -string '1Sj1Gv40DOY7CcSObG0rpck+JkRHn1Q382NHzXCJv48=' "$app/Contents/Info.plist"

@@ -437,3 +437,47 @@ private actor FakeDesktop: Desktop {
     let incomplete = PublishedRelease(tag_name: "v1.0.0", draft: false, prerelease: false, assets: [])
     #expect(throws: DeskError.self) { try incomplete.upgrade(from: "0.2.0") }
 }
+
+@Test func unplugDisarmsAndReconnectRequiresFreshUSBPresence() async throws {
+    let temp = try TemporaryStore()
+    defer { temp.cleanup() }
+    try temp.store.save(configuration)
+    let desktop = FakeDesktop()
+    await desktop.setup(usb: [switchDevice])
+    let session = SwitchSession(desktop: desktop, store: temp.store)
+    await session.start { _ in }
+    await session.poll()
+    try await Task.sleep(for: .milliseconds(3100))
+    await session.poll()
+    #expect(await session.currentStatus().armed)
+    await desktop.setup(online: [builtin], usb: [])
+    await session.poll()
+    #expect(await session.currentStatus().indicator == .offline)
+    #expect(!(await session.currentStatus().armed))
+    #expect(try temp.store.configuration()?.automationEnabled == true)
+    let reopened = SwitchSession(desktop: desktop, store: temp.store)
+    await reopened.start { _ in }
+    await reopened.poll()
+    #expect(await reopened.currentStatus().indicator == .offline)
+    await desktop.setup(online: [builtin, external])
+    await session.poll()
+    #expect(await session.currentStatus().indicator == .waiting)
+    await desktop.setup(usb: [switchDevice])
+    await session.poll()
+    try await Task.sleep(for: .milliseconds(3100))
+    await session.poll()
+    #expect(await session.currentStatus().indicator == .automatic)
+    #expect(await desktop.changes.isEmpty)
+    #expect(try temp.store.ownership() == nil)
+}
+
+@Test func displayGoneAtDisconnectDoesNotCreateRecoveryIntent() async throws {
+    let temp = try TemporaryStore()
+    defer { temp.cleanup() }
+    let desktop = FakeDesktop()
+    await desktop.setup(online: [builtin])
+    let result = try await DisplayOperations(desktop: desktop, store: temp.store).disconnect(configuration)
+    #expect(result == .offline)
+    #expect(try temp.store.ownership() == nil)
+    #expect(await desktop.changes.isEmpty)
+}

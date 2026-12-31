@@ -57,6 +57,12 @@ disappear while the receiving Mac sees it return.
   mode is not supported:** moving USB alone must not trigger display disconnection.
 - No overlapping display automation from another utility while qualifying ScreenBaton.
 
+Unplugging the dock removes the shared display from macOS. ScreenBaton shows **Offline**
+and keeps your saved preference. Reconnect the same display and select this Mac to arm
+again. A display ScreenBaton intentionally disabled during a switch still follows normal
+recovery. If the display remains visible to macOS, USB loss alone cannot distinguish a
+switch from an unplug.
+
 A sustained hub failure can resemble switching away. USB presence is a proxy for the
 hardware switch, not direct proof of which monitor input is active.
 
@@ -108,13 +114,50 @@ stable release offers **Install ScreenBaton…**. Sparkle verifies the signed up
 manages installation and relaunch. No release is installed automatically. Checks contact
 GitHub with a standard HTTPS request without sending device or configuration data.
 
-For maintainers, increment both version fields in the build script and run
-`bash scripts/package-release.sh` on the signing Mac. It uses the dedicated
-`io.github.dpeterson01.ScreenBaton` Sparkle signing key in the login Keychain.
-Keep a secure backup of that key. Publish the generated ZIP and appcast.xml together
-on a stable GitHub release tagged vMAJOR.MINOR.PATCH. Packaging does not publish.
-Build on the target architecture, and verify compatibility and macOS distribution
-requirements before releasing. Update signatures do not replace Developer ID or notarization.
+### Packaging a GitHub release
+
+Build on the target architecture. Run `bash scripts/package-release.sh --dry-run`
+to build in a temporary directory, sign the app and Sparkle helpers ad hoc, and
+verify the extracted ZIP. This skips Apple services, Gatekeeper assessment and
+Sparkle feed generation. It leaves your installed app untouched.
+
+**One-time setup on the signing Mac**
+
+1. Once your paid membership is active, create a
+   [Developer ID Application certificate](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/)
+   for your team. Confirm the identity appears in `security find-identity -v -p codesigning`.
+   If several match, set `DEVELOPER_ID_APPLICATION` to the full certificate name.
+2. Create an app-specific password at [Apple Account](https://account.apple.com/).
+   Replace the email and Team ID below, then enter the password at the secure prompt.
+   The script uses the Keychain profile named `ScreenBaton` unless you set `NOTARY_PROFILE`.
+
+   ```bash
+   xcrun notarytool store-credentials ScreenBaton --apple-id "you@example.com" --team-id "YOURTEAMID"
+   ```
+
+3. Keep the existing Sparkle key for `io.github.dpeterson01.ScreenBaton` in the
+   login Keychain and maintain a secure backup. Existing installations use its
+   public key to verify updates.
+
+**For each release**, increment both version fields in `scripts/build-app.sh`
+(currently 0.2.1, build 5), then run the following commands.
+
+```bash
+swift test
+bash scripts/package-release.sh
+```
+
+Packaging signs the helpers, framework and app with Hardened Runtime and secure
+timestamps. It uploads a ZIP to Apple for notarization, waits for acceptance,
+staples the ticket to the app and builds a new ZIP. It checks the extracted app's
+signature, ticket and Gatekeeper assessment before generating the Sparkle feed.
+If Apple rejects a submission, inspect the log with
+`xcrun notarytool log SUBMISSION_ID --keychain-profile ScreenBaton`.
+
+Test the final ZIP on another Mac before publishing. Upload the ZIP and
+`appcast.xml` from the printed output directory together to a stable GitHub
+release tagged `vMAJOR.MINOR.PATCH`. Keep the ZIP unchanged so its Sparkle
+signature stays valid. Packaging does not publish to GitHub.
 
 ### Updating a local installation
 
@@ -150,6 +193,7 @@ The display icon has a state badge:
 | Badge | Meaning |
 | --- | --- |
 | Green check | Automation is armed, including while switched away. This does not mean the display is connected. |
+| Gray minus | Offline. The shared display is absent and automation will wait for reconnection. |
 | Gray pause bars | Automation is paused. |
 | Orange dots | Automation is enabled but waiting to arm, such as after startup or wake. |
 | Blue circular arrows | A display operation or startup recovery is in progress. |
@@ -160,7 +204,7 @@ Hover over the icon for the current status, or open its menu for more detail. Ba
 also distinguish the states without relying on color. The display outline adapts to light
 and dark appearances.
 
-The script creates a locally ad-hoc-signed app. The app is not Developer ID signed or notarized.
+Local installs from `scripts/build-app.sh` use ad hoc signing and skip notarization.
 No paid developer membership is needed for a
 local build. Follow normal macOS approval mechanisms; do not disable Gatekeeper.
 

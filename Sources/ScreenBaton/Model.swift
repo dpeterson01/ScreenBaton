@@ -151,7 +151,7 @@ protocol Desktop: Sendable {
 
 struct SessionStatus: Sendable {
     enum Indicator: CaseIterable, Sendable {
-        case unconfigured, paused, waiting, automatic, working, fault
+        case unconfigured, paused, offline, waiting, automatic, working, fault
     }
 
     let message: String
@@ -161,11 +161,14 @@ struct SessionStatus: Sendable {
     let fault: Bool
     let configured: Bool
 
+    var offline = false
+
     var indicator: Indicator {
         if fault { return .fault }
         if busy { return .working }
         if !configured { return .unconfigured }
         if !enabled { return .paused }
+        if offline { return .offline }
         return armed ? .automatic : .waiting
     }
 }

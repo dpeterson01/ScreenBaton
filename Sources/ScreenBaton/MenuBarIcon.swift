@@ -5,6 +5,7 @@ enum MenuBarIcon {
     static func image(for indicator: SessionStatus.Indicator) throws -> NSImage {
         let (symbol, color): (String, NSColor) = switch indicator {
         case .unconfigured: ("questionmark", .systemGray)
+        case .offline: ("minus", .systemGray)
         case .paused: ("pause.fill", .systemGray)
         case .waiting: ("ellipsis", .systemOrange)
         case .automatic: ("checkmark", .systemGreen)
